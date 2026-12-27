@@ -1,0 +1,31 @@
+name: CD
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+
+jobs:
+  deploy:
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to EC2
+        env:
+          HOST: ${{ secrets.EC2_HOST }}
+          USER_NAME: ${{ secrets.EC2_USER }}
+          KEY: ${{ secrets.EC2_SSH_KEY }}
+          DH: ${{ secrets.DOCKERHUB_USERNAME }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          echo "$KEY" > key.pem
+          chmod 600 key.pem
+          ssh -o StrictHostKeyChecking=no -i key.pem $USER_NAME@$HOST "
+            cd ~/loan-payment-k8s && git pull &&
+            kubectl apply -f k8s/ &&
+            kubectl set image deployment/payment-service payment-service=$DH/payment-service:$SHA &&
+            kubectl set image deployment/loan-service loan-service=$DH/loan-service:$SHA &&
+            kubectl rollout status deployment/payment-service &&
+            kubectl rollout status deployment/loan-service
+          "
